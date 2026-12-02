@@ -359,3 +359,12 @@ a.eterm{border-bottom:1.5px dotted var(--acc);color:var(--acc);text-decoration:n
 .divcard b{font-size:17px;display:block}
 .divcard span{color:var(--muted);font-size:13px}
 @media (max-width:560px){.divhub{grid-template-columns:1fr}}
+/* 2026-12-02 要件適用：結果画面タグ・用語ブックマーク行・クイズ操作ボタン */
+.qfoot-btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.term-row{display:flex;gap:10px;align-items:flex-start}
+.term-main{flex:1;min-width:0;text-decoration:none;color:inherit;display:block}
+.card .tag.ok{color:var(--ok)}
+.card .tag.ng{color:var(--bad)}
+.card .tag.na{color:var(--faint)}
+.res-ex{margin-top:8px}
+.res-ex summary{cursor:pointer;color:var(--acc);font-weight:700;padding:8px 0;min-height:36px}
