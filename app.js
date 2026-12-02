@@ -37,7 +37,7 @@ function srcUrl(k){ return SRC[k] || null; }
 
 /* ---------- store ---------- */
 var KEY = "ij-ref-v2";
-var store = { hist:{}, bm:[], lessonDone:[], docBm:[], lastDoc:{}, macroDraft:null, eduHist:{}, eduBm:[], eduDone:[] };
+var store = { hist:{}, bm:[], lessonDone:[], docBm:[], lastDoc:{}, macroDraft:null, eduHist:{}, eduBm:[], eduDone:[], termBm:[], eduTermBm:[], qSess:null, eduQSess:null };
 // 保存データが壊れていても起動できるよう、既知のキーは型が合うものだけ取り込む
 try {
   var raw = localStorage.getItem(KEY);
@@ -546,11 +546,13 @@ var eduTermFilter = { cat: "all", kw: "" };
 function vEduTerms(){
   setNav("edu-terms");
   var cats = Object.keys(ETCATS);
-  var chips = ['<button type="button" class="chip' + (eduTermFilter.cat === "all" ? " on" : "") + '" data-etcat="all">すべて</button>']
+  var chips = ['<button type="button" class="chip' + (eduTermFilter.cat === "all" ? " on" : "") + '" data-etcat="all">すべて</button>',
+    '<button type="button" class="chip' + (eduTermFilter.cat === "bm" ? " on" : "") + '" data-etcat="bm">★ ブックマーク（' + store.eduTermBm.length + "）</button>"]
     .concat(cats.map(function(c){ return '<button type="button" class="chip' + (eduTermFilter.cat === c ? " on" : "") + '" data-etcat="' + c + '">' + esc(ETCATS[c]) + "</button>"; })).join("");
   var kw = norm(eduTermFilter.kw);
   var list = ETERMS.filter(function(t){
-    if (eduTermFilter.cat !== "all" && t.cat !== eduTermFilter.cat) return false;
+    if (eduTermFilter.cat === "bm"){ if (store.eduTermBm.indexOf(t.t) < 0) return false; }
+    else if (eduTermFilter.cat !== "all" && t.cat !== eduTermFilter.cat) return false;
     if (!kw) return true;
     return norm(t.t + " " + (t.en || "") + " " + (t.aliases || []).join(" ") + " " + t.d).indexOf(kw) >= 0;
   });
@@ -558,17 +560,25 @@ function vEduTerms(){
     '<div class="toolbar"><input type="search" id="etKw" placeholder="用語を検索（例：畳み込み、FFT）" value="' + esc(eduTermFilter.kw) + '" aria-label="教養用語検索"></div>' +
     '<div class="chips">' + chips + "</div>" +
     (list.length ? '<div class="card-list">' + list.map(function(t){
-      return '<a class="card" href="#/edu/term/' + encodeURIComponent(t.t) + '"><span class="tag">' + esc(ETCATS[t.cat] || "") + "</span> <b>" + esc(t.t) + "</b> <span style='color:var(--faint);font-size:13px'>" + esc(t.en || "") + "</span><p>" + esc(t.d) + "</p></a>";
+      var bm = store.eduTermBm.indexOf(t.t) >= 0;
+      return '<div class="card term-row"><a class="term-main" href="#/edu/term/' + encodeURIComponent(t.t) + '"><span class="tag">' + esc(ETCATS[t.cat] || "") + "</span> <b>" + esc(t.t) + "</b> <span style='color:var(--faint);font-size:13px'>" + esc(t.en || "") + "</span><p>" + esc(t.d) + "</p></a>" +
+        '<button type="button" class="bm-btn' + (bm ? " on" : "") + '" data-etbm="' + esc(t.t) + '" aria-label="この用語をブックマーク">' + (bm ? "★" : "☆") + "</button></div>";
     }).join("") + "</div>" : '<div class="empty">該当する用語がありません。</div>');
   document.getElementById("etKw").addEventListener("input", function(){ eduTermFilter.kw = this.value; vEduTerms(); var el = document.getElementById("etKw"); el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
   view.querySelectorAll("[data-etcat]").forEach(function(b){ b.addEventListener("click", function(){ eduTermFilter.cat = b.getAttribute("data-etcat"); vEduTerms(); }); });
+  view.querySelectorAll("[data-etbm]").forEach(function(b){ b.addEventListener("click", function(){
+    var name = b.getAttribute("data-etbm"), i = store.eduTermBm.indexOf(name);
+    if (i >= 0) store.eduTermBm.splice(i, 1); else store.eduTermBm.push(name);
+    save(); vEduTerms();
+  }); });
 }
 function vEduTerm(name){
   setNav("edu-terms");
   var t = eduTermByName(name);
   if (!t){ view.innerHTML = '<div class="empty">用語が見つかりません。<a href="#/edu/terms">用語集へ</a></div>'; return; }
+  var etbm = store.eduTermBm.indexOf(t.t) >= 0;
   var html = '<p class="crumb"><a href="#/edu/terms">用語集</a> ＞ ' + esc(ETCATS[t.cat] || "") + '</p><article class="article term-detail">' +
-    '<p class="meta-line">' + esc(ETCATS[t.cat] || "") + "</p><h1>" + esc(t.t) + "</h1>" +
+    '<p class="meta-line">' + esc(ETCATS[t.cat] || "") + "</p><h1>" + esc(t.t) + ' <button type="button" class="bm-btn' + (etbm ? " on" : "") + '" id="eduTermBmBtn" aria-label="この用語をブックマーク">' + (etbm ? "★" : "☆") + "</button></h1>" +
     '<p class="ts-en">' + esc(t.en || "") + (t.aliases && t.aliases.length ? "　／　別名：" + t.aliases.map(esc).join("、") : "") + "</p>" +
     '<p class="lead">' + linkEduTerms(t.d, 4) + "</p>";
   if (t.detail) html += parasEdu([t.detail], 8);
@@ -576,6 +586,11 @@ function vEduTerm(name){
   if (t.ex) html += '<div class="box box-points"><h3>例</h3><p>' + linkEduTerms(t.ex, 6) + "</p></div>";
   html += eduSrcLine(t.src) + "</article>" + relEduTerms(t.related);
   view.innerHTML = html;
+  document.getElementById("eduTermBmBtn").addEventListener("click", function(){
+    var i = store.eduTermBm.indexOf(t.t);
+    if (i >= 0) store.eduTermBm.splice(i, 1); else store.eduTermBm.push(t.t);
+    save(); vEduTerm(t.t);
+  });
 }
 
 /* ---------- docs ---------- */
@@ -3440,11 +3455,13 @@ var termFilter = { cat: "all", kw: "" };
 function vTerms(){
   setNav("terms");
   var cats = Object.keys(TCATS);
-  var chips = ['<button type="button" class="chip' + (termFilter.cat === "all" ? " on" : "") + '" data-tcat="all">すべて</button>']
+  var chips = ['<button type="button" class="chip' + (termFilter.cat === "all" ? " on" : "") + '" data-tcat="all">すべて</button>',
+    '<button type="button" class="chip' + (termFilter.cat === "bm" ? " on" : "") + '" data-tcat="bm">★ ブックマーク（' + store.termBm.length + "）</button>"]
     .concat(cats.map(function(c){ return '<button type="button" class="chip' + (termFilter.cat === c ? " on" : "") + '" data-tcat="' + c + '">' + esc(TCATS[c]) + "</button>"; })).join("");
   var kw = norm(termFilter.kw);
   var list = TERMS.filter(function(t){
-    if (termFilter.cat !== "all" && t.cat !== termFilter.cat) return false;
+    if (termFilter.cat === "bm"){ if (store.termBm.indexOf(t.t) < 0) return false; }
+    else if (termFilter.cat !== "all" && t.cat !== termFilter.cat) return false;
     if (!kw) return true;
     return norm(t.t + " " + (t.en || "") + " " + (t.aliases || []).join(" ") + " " + t.d).indexOf(kw) >= 0;
   });
@@ -3452,17 +3469,25 @@ function vTerms(){
     '<div class="toolbar"><input type="search" id="tKw" placeholder="用語を検索（例：しきい値、LUT）" value="' + esc(termFilter.kw) + '" aria-label="用語検索"></div>' +
     '<div class="chips">' + chips + "</div>" +
     (list.length ? '<div class="card-list">' + list.map(function(t){
-      return '<a class="card" href="#/term/' + encodeURIComponent(t.t) + '"><span class="tag">' + esc(TCATS[t.cat] || "") + "</span> <b>" + esc(t.t) + "</b> <span style='color:var(--faint);font-size:13px'>" + esc(t.en || "") + "</span><p>" + esc(t.d) + "</p></a>";
+      var bm = store.termBm.indexOf(t.t) >= 0;
+      return '<div class="card term-row"><a class="term-main" href="#/term/' + encodeURIComponent(t.t) + '"><span class="tag">' + esc(TCATS[t.cat] || "") + "</span> <b>" + esc(t.t) + "</b> <span style='color:var(--faint);font-size:13px'>" + esc(t.en || "") + "</span><p>" + esc(t.d) + "</p></a>" +
+        '<button type="button" class="bm-btn' + (bm ? " on" : "") + '" data-tbm="' + esc(t.t) + '" aria-label="この用語をブックマーク">' + (bm ? "★" : "☆") + "</button></div>";
     }).join("") + "</div>" : '<div class="empty">該当する用語がありません。</div>');
   document.getElementById("tKw").addEventListener("input", function(){ termFilter.kw = this.value; vTerms(); var el = document.getElementById("tKw"); el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
   view.querySelectorAll("[data-tcat]").forEach(function(b){ b.addEventListener("click", function(){ termFilter.cat = b.getAttribute("data-tcat"); vTerms(); }); });
+  view.querySelectorAll("[data-tbm]").forEach(function(b){ b.addEventListener("click", function(){
+    var name = b.getAttribute("data-tbm"), i = store.termBm.indexOf(name);
+    if (i >= 0) store.termBm.splice(i, 1); else store.termBm.push(name);
+    save(); vTerms();
+  }); });
 }
 function vTerm(name){
   setNav("terms");
   var t = termByName(name);
   if (!t){ view.innerHTML = '<div class="empty">用語が見つかりません。<a href="#/terms">用語集へ</a></div>'; return; }
+  var tbm = store.termBm.indexOf(t.t) >= 0;
   var html = '<p class="crumb"><a href="#/terms">用語集</a> ＞ ' + esc(TCATS[t.cat] || "") + '</p><article class="article term-detail">' +
-    '<p class="meta-line">' + esc(TCATS[t.cat] || "") + "</p><h1>" + esc(t.t) + "</h1>" +
+    '<p class="meta-line">' + esc(TCATS[t.cat] || "") + "</p><h1>" + esc(t.t) + ' <button type="button" class="bm-btn' + (tbm ? " on" : "") + '" id="termBmBtn" aria-label="この用語をブックマーク">' + (tbm ? "★" : "☆") + "</button></h1>" +
     '<p class="ts-en">' + esc(t.en || "") + (t.aliases && t.aliases.length ? "　／　別名：" + t.aliases.map(esc).join("、") : "") + "</p>" +
     '<p class="lead">' + linkTerms(t.d, 4) + "</p>";
   if (t.detail) html += paras([t.detail], 8);
@@ -3470,6 +3495,11 @@ function vTerm(name){
   if (t.ex) html += '<div class="box box-points"><h3>ImageJでの例</h3><p>' + linkTerms(t.ex, 6) + "</p></div>";
   html += srcLine(t.src) + "</article>" + relTerms(t.related);
   view.innerHTML = html;
+  document.getElementById("termBmBtn").addEventListener("click", function(){
+    var i = store.termBm.indexOf(t.t);
+    if (i >= 0) store.termBm.splice(i, 1); else store.termBm.push(t.t);
+    save(); vTerm(t.t);
+  });
 }
 
 /* ---------- quiz ---------- */
@@ -3480,6 +3510,37 @@ var QZ_EDU = { key:"edu", list: EQUESTIONS, cats: EQCATS, histKey:"eduHist", bmK
   lessonHref:function(id){ return "#/edu/lesson/" + id; }, lessonById: eduLessonById, srcLineFn: eduSrcLine, linkFn: linkEduTerms, relLabel:"関連レッスン", review:"レッスンで復習する", nav:"edu-quiz", resetAll:false };
 var QZ = QZ_IJ;
 var quiz = null; /* {ctx, list:[{q, order:[choiceIdx...], correctPos}], i, answered:{}, score} */
+var lastResult = null, resultFilter = "all"; /* 終了したセッションの結果表示用 */
+var quizShufflePref = true; /* 問題シャッフル設定（既定ON・セッションごとに引き直す） */
+/* ---------- クイズセッションの中断・再開（localStorageに保存しリロード後も再開できる） ---------- */
+function sessKey(ctx){ return ctx.key === "edu" ? "eduQSess" : "qSess"; }
+function saveQuizSession(){
+  if (!quiz) return;
+  store[sessKey(quiz.ctx)] = { items: quiz.list.map(function(it){ return { id: it.q.id, order: it.order, correctPos: it.correctPos }; }), i: quiz.i, picked: quiz.picked, score: quiz.score };
+  save();
+}
+function clearQuizSession(ctx){ store[sessKey(ctx)] = null; save(); }
+function loadQuizSession(ctx){
+  var s = store[sessKey(ctx)];
+  if (!s || !s.items || !s.items.length) return null;
+  var list = [];
+  for (var k = 0; k < s.items.length; k++){
+    var found = null;
+    ctx.list.forEach(function(x){ if (x.id === s.items[k].id) found = x; });
+    if (!found || !s.items[k].order) return null;
+    list.push({ q: found, order: s.items[k].order, correctPos: s.items[k].correctPos });
+  }
+  var picked = (s.picked && typeof s.picked === "object") ? s.picked : {};
+  return { ctx: ctx, list: list, i: Math.min(Math.max(s.i || 0, 0), list.length - 1), picked: picked, score: s.score || 0 };
+}
+function finishQuiz(){
+  if (!quiz) return;
+  lastResult = quiz; quiz = null;
+  clearQuizSession(lastResult.ctx);
+  resultFilter = "all";
+  window.scrollTo(0, 0);
+  vQuizResult();
+}
 function wrongIds(ctx){ var H = store[ctx.histKey]; return ctx.list.filter(function(q){ var h = H[q.id]; return h && h.lastWrong; }).map(function(q){ return q.id; }); }
 function vQuizSetup(){
   setNav(QZ.nav);
@@ -3494,8 +3555,17 @@ function vQuizSetup(){
     '<label><input type="radio" name="mode" value="wrong"> 間違い復習（' + wrong + '問）</label></div></fieldset>' +
     '<fieldset id="catFs" hidden><legend>カテゴリ</legend><div class="radio-row">' +
     cats.map(function(c, i){ return '<label><input type="radio" name="qcat" value="' + c + '"' + (i === 0 ? " checked" : "") + "> " + esc(QZ.cats[c]) + "</label>"; }).join("") + "</div></fieldset>" +
+    '<p><label><input type="checkbox" id="qShuffle"' + (quizShufflePref ? " checked" : "") + '> 問題の順番をシャッフルする</label></p>' +
     '<p><button type="submit" class="btn primary">演習をはじめる</button></p></form>' +
+    (function(){
+      var s = loadQuizSession(QZ);
+      if (!s) return "";
+      var done = Object.keys(s.picked).length;
+      return '<div class="box box-points"><h3>中断中のセッションがあります</h3><p>全 ' + s.list.length + " 問中 " + done + ' 問回答済みです。</p>' +
+        '<p><button type="button" class="btn primary" id="qResume">再開する</button> <button type="button" class="btn ghost" id="qDiscard">破棄する</button></p></div>';
+    })() +
     '<p class="score-line">学習履歴：回答済み ' + Object.keys(store[QZ.histKey]).length + " 問 / 全 " + QZ.list.length + " 問" +
+    (function(){ var n = 0; var H = store[QZ.histKey]; Object.keys(H).forEach(function(k){ if (H[k].everWrong) n++; }); return n ? "・間違えたことのある問題 " + n + " 問（解き直しても記録は残ります）" : ""; })() +
     '　<button type="button" class="btn ghost small" id="histReset">履歴と進捗をリセット</button></p></div>';
   var form = document.getElementById("qForm");
   form.addEventListener("change", function(){
@@ -3510,28 +3580,43 @@ function vQuizSetup(){
     if (mode === "bm") pool = QZ.list.filter(function(q){ return store[QZ.bmKey].indexOf(q.id) >= 0; });
     if (mode === "wrong") pool = QZ.list.filter(function(q){ var h = store[QZ.histKey][q.id]; return h && h.lastWrong; });
     if (!pool.length){ alert("対象の問題がありません。"); return; }
-    startQuiz(pool);
+    var sh = document.getElementById("qShuffle");
+    quizShufflePref = !sh || sh.checked;
+    startQuiz(pool, quizShufflePref);
+  });
+  var resumeBtn = document.getElementById("qResume");
+  if (resumeBtn) resumeBtn.addEventListener("click", function(){
+    var s = loadQuizSession(QZ);
+    if (!s){ clearQuizSession(QZ); vQuizSetup(); return; }
+    quiz = s; window.scrollTo(0, 0); vQuizRun();
+  });
+  var discardBtn = document.getElementById("qDiscard");
+  if (discardBtn) discardBtn.addEventListener("click", function(){
+    if (!confirm("中断中のセッションを破棄しますか？")) return;
+    clearQuizSession(QZ); vQuizSetup();
   });
   document.getElementById("histReset").addEventListener("click", function(){
     if (QZ.resetAll){
       if (!confirm("学習履歴・ブックマーク・完了記録をすべて消します。よろしいですか？")) return;
       var keepDraft = store.macroDraft, keepSimMode = store.simMode, keepSimPathSort = store.simPathSort; /* マクロの下書きと表示設定はリセット対象外 */
-      store = { hist:{}, bm:[], lessonDone:[], docBm:[], lastDoc:{}, eduHist:{}, eduBm:[], eduDone:[] };
+      store = { hist:{}, bm:[], lessonDone:[], docBm:[], lastDoc:{}, eduHist:{}, eduBm:[], eduDone:[], termBm:[], eduTermBm:[], qSess:null, eduQSess:null };
       if (keepDraft !== undefined) store.macroDraft = keepDraft;
       if (keepSimMode !== undefined) store.simMode = keepSimMode;
       if (keepSimPathSort !== undefined) store.simPathSort = keepSimPathSort;
     } else {
       if (!confirm("教養区分の学習履歴・ブックマーク・完了記録を消します。よろしいですか？")) return;
-      store.eduHist = {}; store.eduBm = []; store.eduDone = [];
+      store.eduHist = {}; store.eduBm = []; store.eduDone = []; store.eduTermBm = []; store.eduQSess = null;
     }
     save(); vQuizSetup();
   });
 }
-function startQuiz(pool){
-  quiz = { ctx: QZ, list: shuffle(pool).map(function(q){
+function startQuiz(pool, shuffleQ){
+  var qs = shuffleQ === false ? pool.slice() : shuffle(pool); /* 問題順は設定に従い、選択肢順は常時シャッフル（従来動作） */
+  quiz = { ctx: QZ, list: qs.map(function(q){
       var order = shuffle([0, 1, 2, 3]);
       return { q: q, order: order, correctPos: order.indexOf(q.a) };
     }), i: 0, picked: {}, score: 0 };
+  saveQuizSession();
   vQuizRun();
 }
 /* 検索結果などから、特定の1問だけのクイズを開始する */
@@ -3546,7 +3631,7 @@ function vQuizRun(){
   if (!quiz) { vQuizSetup(); return; }
   var C = quiz.ctx;
   setNav(C.nav);
-  if (quiz.i >= quiz.list.length) { vQuizResult(); return; }
+  if (quiz.i >= quiz.list.length) { finishQuiz(); return; }
   var item = quiz.list[quiz.i], q = item.q;
   var picked = quiz.picked[quiz.i];
   var bm = store[C.bmKey].indexOf(q.id) >= 0;
@@ -3581,8 +3666,9 @@ function vQuizRun(){
     html += C.srcLineFn(q.src) + "</div>";
   }
   html += '<div class="qfoot"><span class="score-line">正解 ' + quiz.score + " / 回答 " + Object.keys(quiz.picked).length + "</span>" +
-    (quiz.i > 0 ? '<button type="button" class="btn" id="qPrev">← 前へ</button>' : "<span></span>") +
-    (picked != null ? '<button type="button" class="btn primary" id="qNext">' + (quiz.i === quiz.list.length - 1 ? "結果を見る" : "次の問題 →") + "</button>" : "") + "</div></div>";
+    '<span class="qfoot-btns"><button type="button" class="btn ghost" id="qSuspend">中断する</button><button type="button" class="btn ghost" id="qFinish">終了する</button>' +
+    (quiz.i > 0 ? '<button type="button" class="btn" id="qPrev">← 前へ</button>' : "") +
+    (picked != null ? '<button type="button" class="btn primary" id="qNext">' + (quiz.i === quiz.list.length - 1 ? "結果を見る" : "次の問題 →") + "</button>" : "") + "</span></div></div>";
   view.innerHTML = html;
   var bmBtn = document.getElementById("qBm");
   bmBtn.addEventListener("click", function(){
@@ -3598,25 +3684,71 @@ function vQuizRun(){
       var ok = pos === item.correctPos;
       if (ok) quiz.score++;
       var h = store[C.histKey][q.id] || { seen: 0, correct: 0, lastWrong: false };
-      h.seen++; if (ok) h.correct++; h.lastWrong = !ok;
-      store[C.histKey][q.id] = h; save();
+      h.seen++;
+      if (ok) h.correct++;
+      else { h.everWrong = true; h.miss = (h.miss || 0) + 1; } /* 間違いの記録は解き直しで消さない（リセット時のみ消去） */
+      h.lastWrong = !ok;
+      store[C.histKey][q.id] = h;
+      saveQuizSession();
       vQuizRun();
     });
   });
-  var prev = document.getElementById("qPrev"); if (prev) prev.addEventListener("click", function(){ quiz.i--; vQuizRun(); });
-  var next = document.getElementById("qNext"); if (next) next.addEventListener("click", function(){ quiz.i++; vQuizRun(); });
+  var prev = document.getElementById("qPrev"); if (prev) prev.addEventListener("click", function(){ quiz.i--; saveQuizSession(); vQuizRun(); });
+  var next = document.getElementById("qNext"); if (next) next.addEventListener("click", function(){ quiz.i++; if (quiz.i >= quiz.list.length) finishQuiz(); else { saveQuizSession(); vQuizRun(); } });
+  document.getElementById("qSuspend").addEventListener("click", function(){ saveQuizSession(); quiz = null; window.scrollTo(0, 0); vQuizSetup(); });
+  document.getElementById("qFinish").addEventListener("click", function(){ finishQuiz(); });
 }
 function vQuizResult(){
-  var C = quiz.ctx;
-  var total = quiz.list.length, score = quiz.score;
-  var wrongList = quiz.list.filter(function(it, i){ return quiz.picked[i] !== it.correctPos; });
-  view.innerHTML = '<div class="qcard"><p class="result-big">' + score + " / " + total + " 問 正解</p>" +
+  var R = lastResult;
+  if (!R){ vQuizSetup(); return; }
+  var C = R.ctx;
+  setNav(C.nav);
+  var total = R.list.length, score = R.score;
+  var H = store[C.histKey], BM = store[C.bmKey];
+  function statusOf(it, i){
+    var p = R.picked[i];
+    if (p == null) return "na";
+    return p === it.correctPos ? "ok" : "ng";
+  }
+  var counts = { ok: 0, ng: 0, na: 0, bm: 0 };
+  R.list.forEach(function(it, i){
+    counts[statusOf(it, i)]++;
+    if (BM.indexOf(it.q.id) >= 0) counts.bm++;
+  });
+  var chips = [["all", "すべて", total], ["ok", "正解", counts.ok], ["ng", "不正解", counts.ng], ["na", "未回答", counts.na], ["bm", "ブックマーク", counts.bm]]
+    .map(function(c){ return '<button type="button" class="chip' + (resultFilter === c[0] ? " on" : "") + '" data-rf="' + c[0] + '">' + c[1] + "（" + c[2] + "）</button>"; }).join("");
+  var rows = R.list.map(function(it, i){ return { it: it, i: i, st: statusOf(it, i) }; }).filter(function(r){
+    if (resultFilter === "all") return true;
+    if (resultFilter === "bm") return BM.indexOf(r.it.q.id) >= 0;
+    return r.st === resultFilter;
+  });
+  var html = '<div class="qcard"><p class="result-big">' + score + " / " + total + " 問 正解</p>" +
     "<p>正答率 " + Math.round(score / total * 100) + "%</p>" +
-    (wrongList.length ? '<h2 class="sec">間違えた問題</h2><div class="card-list">' + wrongList.map(function(it){
-      return '<div class="card"><b>' + esc(it.q.q) + "</b><p>正解：「" + esc(it.q.c[it.q.a]) + "」</p></div>";
-    }).join("") + "</div>" : "<p>全問正解です。</p>") +
+    '<div class="chips">' + chips + "</div>" +
+    (rows.length ? '<div class="card-list">' + rows.map(function(r){
+      var it = r.it, q = it.q, p = R.picked[r.i];
+      var stTag = r.st === "ok" ? '<span class="tag ok">正解</span>' : r.st === "ng" ? '<span class="tag ng">不正解</span>' : '<span class="tag na">未回答</span>';
+      var tags = stTag + (BM.indexOf(q.id) >= 0 ? ' <span class="tag">★ ブックマーク</span>' : "") +
+        (r.st === "ok" && H[q.id] && H[q.id].everWrong ? ' <span class="tag">過去に間違えた問題</span>' : "");
+      var ans = "<p>正解：「" + esc(q.c[q.a]) + "」</p>";
+      if (p != null && r.st !== "ok") ans += "<p>あなたの回答：「" + esc(q.c[it.order[p]]) + "」</p>";
+      var ex = '<details class="res-ex"><summary>解説を見る</summary><p>' + C.linkFn(q.e, 8) + "</p>";
+      if (q.w){
+        ex += "<h3>誤答の理由</h3><ul class='wlist'>";
+        it.order.forEach(function(ci, pos){
+          if (pos === it.correctPos) return;
+          var w = q.w[ci];
+          if (w) ex += "<li>「" + esc(q.c[ci]) + "」― " + C.linkFn(w, 3) + "</li>";
+        });
+        ex += "</ul>";
+      }
+      if (q.lesson && C.lessonById(q.lesson)) ex += '<p><a href="' + C.lessonHref(q.lesson) + '">' + esc(C.relLabel) + "：" + esc(C.lessonById(q.lesson).title) + "</a></p>";
+      ex += "</details>";
+      return '<div class="card">' + tags + "<b>" + esc(q.q) + "</b>" + ans + ex + "</div>";
+    }).join("") + "</div>" : '<div class="empty">該当する問題がありません。</div>') +
     '<div class="qfoot"><a class="btn" href="' + C.setup + '">モード選択に戻る</a><a class="btn primary" href="' + C.lessons + '">' + esc(C.review) + "</a></div></div>";
-  quiz = null;
+  view.innerHTML = html;
+  view.querySelectorAll("[data-rf]").forEach(function(b){ b.addEventListener("click", function(){ resultFilter = b.getAttribute("data-rf"); vQuizResult(); }); });
 }
 
 /* ---------- search ---------- */
