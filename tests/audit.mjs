@@ -104,8 +104,8 @@ for (const width of [375, 1280]) {
   await page.waitForSelector("#qForm");
   const setupTxt = await page.locator(".quiz-setup").innerText();
   ok(setupTxt.includes("回答済み 1 問"), `[${width}px] リロード後も履歴保持 (${setupTxt.split("\n")[0]})`);
-  // ブックマークのみモードで1問出題される
-  await page.check('input[name="mode"][value="bm"]');
+  // ブックマーク対象フィルタ（N8で複数選択化）で1問出題される
+  await page.check('input[name="qstate"][value="bm"]');
   await page.click("#qForm button[type=submit]");
   await page.waitForSelector(".choice");
   ok(true, `[${width}px] ブックマークのみモードで出題`);

@@ -3511,7 +3511,8 @@ var QZ_EDU = { key:"edu", list: EQUESTIONS, cats: EQCATS, histKey:"eduHist", bmK
 var QZ = QZ_IJ;
 var quiz = null; /* {ctx, list:[{q, order:[choiceIdx...], correctPos}], i, answered:{}, score} */
 var lastResult = null, resultFilter = "all"; /* 終了したセッションの結果表示用 */
-var quizShufflePref = true; /* 問題シャッフル設定（既定ON・セッションごとに引き直す） */
+var quizLevelSel = { ij: [], edu: [] }; /* 難易度フィルタ（区分ごとに保持・複数選択・未選択=全レベル。N3/N8） */
+var quizOrderPref = "shuffle"; /* 出題順: shuffle / asis / easy / hard（N3） */
 /* ---------- クイズセッションの中断・再開（localStorageに保存しリロード後も再開できる） ---------- */
 function sessKey(ctx){ return ctx.key === "edu" ? "eduQSess" : "qSess"; }
 function saveQuizSession(){
@@ -3542,21 +3543,66 @@ function finishQuiz(){
   vQuizResult();
 }
 function wrongIds(ctx){ var H = store[ctx.histKey]; return ctx.list.filter(function(q){ var h = H[q.id]; return h && h.lastWrong; }).map(function(q){ return q.id; }); }
+function quizPoolFromForm(form){
+  var mode = form.querySelector('input[name="mode"]:checked').value;
+  var pool = QZ.list.slice();
+  if (mode === "cat"){
+    var cats = Array.prototype.map.call(form.querySelectorAll('input[name="qcat"]:checked'), function(x){ return x.value; });
+    if (cats.length) pool = pool.filter(function(q){ return cats.indexOf(q.cat) >= 0; });
+  }
+  var states = Array.prototype.map.call(form.querySelectorAll('input[name="qstate"]:checked'), function(x){ return x.value; });
+  if (states.length){
+    var H = store[QZ.histKey], BM = store[QZ.bmKey];
+    pool = pool.filter(function(q){
+      return states.some(function(s){
+        if (s === "bm") return BM.indexOf(q.id) >= 0;
+        if (s === "wrong"){ var h = H[q.id]; return h && h.lastWrong; }
+        if (s === "todo") return !H[q.id];
+        return false;
+      });
+    });
+  }
+  var lvSel = quizLevelSel[QZ.key] || [];
+  if (lvSel.length) pool = pool.filter(function(q){ return lvSel.indexOf(q.lv || 2) >= 0; });
+  return pool;
+}
+function refreshQuizSetup(){
+  var form = document.getElementById("qForm");
+  if (!form) return;
+  var mode = form.querySelector('input[name="mode"]:checked').value;
+  document.getElementById("catFs").hidden = mode !== "cat";
+  var n = quizPoolFromForm(form).length;
+  document.getElementById("qPoolCount").textContent = "対象 " + n + " 問";
+  document.getElementById("qStart").disabled = n === 0;
+}
 function vQuizSetup(){
   setNav(QZ.nav);
   var cats = Object.keys(QZ.cats);
   var wrong = wrongIds(QZ).length;
+  var todo = QZ.list.length - Object.keys(store[QZ.histKey]).length;
+  var lvCounts = { 1: 0, 2: 0, 3: 0 };
+  QZ.list.forEach(function(q){ lvCounts[q.lv || 2]++; });
   view.innerHTML = '<h1 class="page">' + esc(QZ.title) + '</h1>' +
     '<div class="quiz-setup"><form id="qForm">' +
-    '<fieldset><legend>モード</legend><div class="radio-row">' +
+    '<fieldset><legend>出題範囲</legend><div class="radio-row">' +
     '<label><input type="radio" name="mode" value="all" checked> 全問</label>' +
-    '<label><input type="radio" name="mode" value="cat"> カテゴリ別</label>' +
-    '<label><input type="radio" name="mode" value="bm"> ブックマークのみ（' + store[QZ.bmKey].length + '問）</label>' +
-    '<label><input type="radio" name="mode" value="wrong"> 間違い復習（' + wrong + '問）</label></div></fieldset>' +
-    '<fieldset id="catFs" hidden><legend>カテゴリ</legend><div class="radio-row">' +
-    cats.map(function(c, i){ return '<label><input type="radio" name="qcat" value="' + c + '"' + (i === 0 ? " checked" : "") + "> " + esc(QZ.cats[c]) + "</label>"; }).join("") + "</div></fieldset>" +
-    '<p><label><input type="checkbox" id="qShuffle"' + (quizShufflePref ? " checked" : "") + '> 問題の順番をシャッフルする</label></p>' +
-    '<p><button type="submit" class="btn primary">演習をはじめる</button></p></form>' +
+    '<label><input type="radio" name="mode" value="cat"> カテゴリ別</label></div></fieldset>' +
+    '<fieldset id="catFs" hidden><legend>カテゴリ（複数選択可・未選択は全カテゴリ）</legend><div class="radio-row">' +
+    cats.map(function(c){ return '<label><input type="checkbox" name="qcat" value="' + c + '"> ' + esc(QZ.cats[c]) + "</label>"; }).join("") + "</div></fieldset>" +
+    '<fieldset><legend>対象（複数選択可・未選択は全て）</legend><div class="radio-row">' +
+    '<label><input type="checkbox" name="qstate" value="bm"> ブックマーク（' + store[QZ.bmKey].length + '問）</label>' +
+    '<label><input type="checkbox" name="qstate" value="wrong"> 間違えた問題（' + wrong + '問）</label>' +
+    '<label><input type="checkbox" name="qstate" value="todo"> 未回答（' + todo + '問）</label></div></fieldset>' +
+    '<fieldset><legend>難易度（複数選択可・未選択は全て）</legend><div class="chips">' +
+    [1, 2, 3].map(function(lv){ return '<button type="button" class="chip' + ((quizLevelSel[QZ.key] || []).indexOf(lv) >= 0 ? " on" : "") + '" data-lv="' + lv + '">Lv' + lv + "（" + lvCounts[lv] + "問）</button>"; }).join("") + "</div></fieldset>" +
+    '<p><label>出題順 <select id="qOrder">' +
+    '<option value="shuffle"' + (quizOrderPref === "shuffle" ? " selected" : "") + '>シャッフル</option>' +
+    '<option value="asis"' + (quizOrderPref === "asis" ? " selected" : "") + '>データの順番</option>' +
+    '<option value="easy"' + (quizOrderPref === "easy" ? " selected" : "") + '>易しい順（Lv1→3）</option>' +
+    '<option value="hard"' + (quizOrderPref === "hard" ? " selected" : "") + '>難しい順（Lv3→1）</option>' +
+    '</select></label></p>' +
+    '<p class="score-line" id="qPoolCount"></p>' +
+    '<p><button type="submit" class="btn primary" id="qStart">演習をはじめる</button></p></form>' +
     (function(){
       var s = loadQuizSession(QZ);
       if (!s) return "";
@@ -3568,21 +3614,24 @@ function vQuizSetup(){
     (function(){ var n = 0; var H = store[QZ.histKey]; Object.keys(H).forEach(function(k){ if (H[k].everWrong) n++; }); return n ? "・間違えたことのある問題 " + n + " 問（解き直しても記録は残ります）" : ""; })() +
     '　<button type="button" class="btn ghost small" id="histReset">履歴と進捗をリセット</button></p></div>';
   var form = document.getElementById("qForm");
-  form.addEventListener("change", function(){
-    var mode = form.querySelector('input[name="mode"]:checked').value;
-    document.getElementById("catFs").hidden = mode !== "cat";
+  form.addEventListener("change", refreshQuizSetup);
+  form.querySelectorAll("[data-lv]").forEach(function(b){
+    b.addEventListener("click", function(){
+      var lv = Number(b.getAttribute("data-lv"));
+      var sel = quizLevelSel[QZ.key] || (quizLevelSel[QZ.key] = []);
+      var i = sel.indexOf(lv);
+      if (i >= 0) sel.splice(i, 1); else sel.push(lv);
+      b.classList.toggle("on", i < 0);
+      refreshQuizSetup();
+    });
   });
+  refreshQuizSetup();
   form.addEventListener("submit", function(ev){
     ev.preventDefault();
-    var mode = form.querySelector('input[name="mode"]:checked').value;
-    var pool = QZ.list;
-    if (mode === "cat"){ var c = form.querySelector('input[name="qcat"]:checked').value; pool = QZ.list.filter(function(q){ return q.cat === c; }); }
-    if (mode === "bm") pool = QZ.list.filter(function(q){ return store[QZ.bmKey].indexOf(q.id) >= 0; });
-    if (mode === "wrong") pool = QZ.list.filter(function(q){ var h = store[QZ.histKey][q.id]; return h && h.lastWrong; });
+    var pool = quizPoolFromForm(form);
     if (!pool.length){ alert("対象の問題がありません。"); return; }
-    var sh = document.getElementById("qShuffle");
-    quizShufflePref = !sh || sh.checked;
-    startQuiz(pool, quizShufflePref);
+    quizOrderPref = document.getElementById("qOrder").value;
+    startQuiz(pool, quizOrderPref);
   });
   var resumeBtn = document.getElementById("qResume");
   if (resumeBtn) resumeBtn.addEventListener("click", function(){
@@ -3610,8 +3659,16 @@ function vQuizSetup(){
     save(); vQuizSetup();
   });
 }
-function startQuiz(pool, shuffleQ){
-  var qs = shuffleQ === false ? pool.slice() : shuffle(pool); /* 問題順は設定に従い、選択肢順は常時シャッフル（従来動作） */
+function startQuiz(pool, orderMode){
+  var qs;
+  if (orderMode === "asis") qs = pool.slice();
+  else if (orderMode === "easy" || orderMode === "hard"){
+    var dir = orderMode === "easy" ? 1 : -1;
+    var groups = {};
+    pool.forEach(function(q){ var lv = q.lv || 2; (groups[lv] = groups[lv] || []).push(q); });
+    qs = [];
+    [1, 2, 3].sort(function(a, b){ return (a - b) * dir; }).forEach(function(lv){ if (groups[lv]) qs = qs.concat(shuffle(groups[lv])); });
+  } else qs = shuffle(pool); /* 問題順は出題順設定に従い、選択肢順は常時シャッフル（従来動作） */
   quiz = { ctx: QZ, list: qs.map(function(q){
       var order = shuffle([0, 1, 2, 3]);
       return { q: q, order: order, correctPos: order.indexOf(q.a) };
@@ -3636,7 +3693,7 @@ function vQuizRun(){
   var picked = quiz.picked[quiz.i];
   var bm = store[C.bmKey].indexOf(q.id) >= 0;
   var html = '<p class="crumb"><a href="' + C.setup + '">' + esc(C.title) + '</a> ＞ ' + esc(C.cats[q.cat] || "") + '</p><div class="qcard">' +
-    '<div class="qhead"><span>' + (quiz.i + 1) + " / " + quiz.list.length + " 問</span>" +
+    '<div class="qhead"><span>' + (quiz.i + 1) + " / " + quiz.list.length + " 問</span>" + (q.lv ? '<span class="lv-badge">Lv' + q.lv + "</span>" : "") +
     '<button type="button" class="bm-btn' + (bm ? " on" : "") + '" id="qBm" aria-label="この問題をブックマーク">' + (bm ? "★" : "☆") + "</button></div>" +
     '<p class="qtext">' + C.linkFn(q.q, 6) + '</p><div class="choices">';
   item.order.forEach(function(ci, pos){
@@ -3728,7 +3785,7 @@ function vQuizResult(){
     (rows.length ? '<div class="card-list">' + rows.map(function(r){
       var it = r.it, q = it.q, p = R.picked[r.i];
       var stTag = r.st === "ok" ? '<span class="tag ok">正解</span>' : r.st === "ng" ? '<span class="tag ng">不正解</span>' : '<span class="tag na">未回答</span>';
-      var tags = stTag + (BM.indexOf(q.id) >= 0 ? ' <span class="tag">★ ブックマーク</span>' : "") +
+      var tags = stTag + (q.lv ? ' <span class="tag">Lv' + q.lv + "</span>" : "") + (BM.indexOf(q.id) >= 0 ? ' <span class="tag">★ ブックマーク</span>' : "") +
         (r.st === "ok" && H[q.id] && H[q.id].everWrong ? ' <span class="tag">過去に間違えた問題</span>' : "");
       var ans = "<p>正解：「" + esc(q.c[q.a]) + "」</p>";
       if (p != null && r.st !== "ok") ans += "<p>あなたの回答：「" + esc(q.c[it.order[p]]) + "」</p>";
